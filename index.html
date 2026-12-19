@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Културно наследство около Казанлък</title>
+
+  <script type="module" src="https://js.arcgis.com/5.2/"></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; font-family: Georgia, "Times New Roman", serif; color: #2b2a26; }
+    body { display: flex; flex-direction: column; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px;
+      padding: 12px 20px; background: #f3efe6; border-bottom: 1px solid #d6cfbf;
+    }
+    h1 { font-size: 1.15rem; margin: 0; font-weight: 600; }
+    label { font-size: 0.95rem; }
+    select {
+      font: inherit; padding: 6px 10px; margin-left: 8px;
+      border: 1px solid #8a826f; background: #fff; border-radius: 4px;
+    }
+    select:focus-visible { outline: 3px solid #2f6f8f; outline-offset: 2px; }
+    #count { font-size: 0.9rem; color: #5a5548; }
+    #mapHost { flex: 1; min-height: 0; }
+    #mapHost arcgis-map { width: 100%; height: 100%; display: block; }
+    #error { display: none; padding: 12px 20px; background: #fbe9e7; color: #8a1c0f; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Културно наследство около Казанлък</h1>
+    <label for="eraFilter">Епоха
+      <select id="eraFilter">
+        <option value="">Всички</option>
+      </select>
+    </label>
+    <span id="count"></span>
+  </header>
+  <div id="error" role="alert"></div>
+  <div id="mapHost"></div>
+
+  <script type="module">
+    const API_KEY = "AAPTahEds3IE-QGG6fRAvxNDn1g..tJ3I-HDaH_aK_JhTLzLQdqOMsHV7qROIuRw8b1J-nSgdHdNLX_WkaydeKZ01fABnDKmFd0EcR8hGYEk1CG9_65NY6jS6EbmiHxFIgjF6VE5OIWPm2GUXgwlftHhs6aty_kQisuUII5hZdQBl9_W9JF4kRjsm3B49KvnDY5a6MHjqhETv1GWx7U70Se-E4CN8pDh_oxrOWFE40py1VakOJyuSqL_43LzB4eFiarvyTmZfVMEkXvwe53a7Acw.AT1_GmWnEU2e";
+
+    const ERA_ORDER = ["Тракийска епоха", "Възраждане и Освобождение", "Съвременна епоха"];
+
+    const showError = (msg) => {
+      const el = document.getElementById("error");
+      el.textContent = msg;
+      el.style.display = "block";
+    };
+
+    try {
+      const esriConfig = await $arcgis.import("@arcgis/core/config.js");
+      esriConfig.apiKey = API_KEY;
+
+      const GeoJSONLayer = await $arcgis.import("@arcgis/core/layers/GeoJSONLayer.js");
+
+      const mapEl = document.createElement("arcgis-map");
+      mapEl.setAttribute("basemap", "arcgis/topographic");
+      mapEl.setAttribute("center", "25.3969, 42.6194"); // Казанлък
+      mapEl.setAttribute("zoom", "11");
+      mapEl.innerHTML = '<arcgis-zoom slot="top-left"></arcgis-zoom>';
+      document.getElementById("mapHost").appendChild(mapEl);
+
+      const layer = new GeoJSONLayer({
+        url: "./data.geojson",
+        title: "Обекти",
+        popupTemplate: {
+          title: "{name}",
+          content:
+            "<p>{description}</p>" +
+            "<p><b>Епоха:</b> {era}<br><b>Тип:</b> {type}</p>" +
+            "<p><b>Източник:</b> {source}</p>"
+        }
+      });
+
+      mapEl.addEventListener("arcgisViewReadyChange", async () => {
+        mapEl.map.add(layer);
+        await layer.load();
+
+        const result = await layer.queryFeatures({ where: "1=1", outFields: ["era"], returnGeometry: false });
+        const eras = [...new Set(result.features.map(f => f.attributes.era).filter(Boolean))]
+          .sort((a, b) => {
+            const ia = ERA_ORDER.indexOf(a), ib = ERA_ORDER.indexOf(b);
+            return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+          });
+        const select = document.getElementById("eraFilter");
+        eras.forEach(e => select.add(new Option(e, e)));
+
+        const updateCount = async () => {
+          const n = await layer.queryFeatureCount();
+          document.getElementById("count").textContent = `Показани обекти: ${n}`;
+        };
+        await updateCount();
+
+        select.addEventListener("change", async () => {
+          layer.definitionExpression = select.value
+            ? `era = '${select.value.replace(/'/g, "''")}'`
+            : null;
+          await updateCount();
+        });
+      }, { once: true });
+
+    } catch (err) {
+      console.error(err);
+      showError("Картата не се зареди.");
+    }
+  </script>
+</body>
+</html>
